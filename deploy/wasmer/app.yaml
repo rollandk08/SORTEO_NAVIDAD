@@ -1,0 +1,35 @@
+kind: wasmer.io/App.v0
+package: .
+debug: false
+env:
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_STORAGE_PATH: /tmp/secret-santa-storage
+  APP_PACKAGES_CACHE: /tmp/secret-santa-storage/packages.php
+  APP_SERVICES_CACHE: /tmp/secret-santa-storage/services.php
+  APP_MAINTENANCE_DRIVER: cache
+  APP_MAINTENANCE_STORE: database
+  DB_CONNECTION: mysql
+  SESSION_DRIVER: database
+  SESSION_ENCRYPT: "true"
+  SESSION_SECURE_COOKIE: "true"
+  SESSION_HTTP_ONLY: "true"
+  SESSION_SAME_SITE: lax
+  CACHE_STORE: database
+  QUEUE_CONNECTION: sync
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: warning
+capabilities:
+  database:
+    engine: mysql
+  cdn_cache:
+    enabled: false
+scaling:
+  mode: single_concurrency
+jobs:
+  - name: prepare-release
+    trigger: pre-deployment
+    action:
+      execute:
+        command: release
+        timeout: 5m

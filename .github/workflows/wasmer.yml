@@ -1,0 +1,102 @@
+name: Verify and deploy to Wasmer Edge
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, pdo_sqlite, sqlite3
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer check-platform-reqs
+      - run: npm ci && npm run build
+      - name: SQLite tests
+        env:
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: php artisan test
+      - name: MySQL tests (native GitHub runner service)
+        env:
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_NAME: santa_test_ci
+          DB_USERNAME: santa_ci
+          DB_PASSWORD: local-ci-only
+        run: |
+          sudo systemctl start mysql
+          MYSQL_PWD=root mysql --user=root -e "SET GLOBAL log_bin_trust_function_creators = 1; CREATE DATABASE santa_test_ci; CREATE USER 'santa_ci'@'localhost' IDENTIFIED BY 'local-ci-only'; GRANT ALL ON santa_test_ci.* TO 'santa_ci'@'localhost';"
+          php artisan test
+      - run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+      - run: composer check-platform-reqs --no-dev
+      - name: Stage package using an explicit allowlist
+        run: |
+          stage="$RUNNER_TEMP/santa-edge"
+          mkdir -p "$stage/app/"{bootstrap/cache,database,public,resources,scripts}
+          cp deploy/wasmer/{app.yaml,wasmer.toml} "$stage/"
+          cp -R app config routes vendor "$stage/app/"
+          cp artisan composer.json "$stage/app/"
+          cp bootstrap/{app.php,providers.php} "$stage/app/bootstrap/"
+          cp -R database/migrations "$stage/app/database/"
+          cp -R public/{index.php,build,robots.txt,favicon.ico} "$stage/app/public/"
+          cp -R resources/views "$stage/app/resources/"
+          cp scripts/{check-edge-runtime.php,edge-release.php} "$stage/app/scripts/"
+      - uses: wasmerio/setup-wasmer@v3.1
+        with:
+          version: '7.5.0'
+      - name: Verify the pinned PHP/WASI extensions
+        working-directory: ${{ runner.temp }}/santa-edge
+        run: wasmer run . --command=release -- --runtime-only
+      - uses: actions/upload-artifact@v6
+        with:
+          name: santa-edge
+          path: ${{ runner.temp }}/santa-edge
+          include-hidden-files: false
+          retention-days: 2
+
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.WASMER_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: wasmer
+    concurrency:
+      group: wasmer-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: santa-edge
+          path: release
+      - uses: wasmerio/setup-wasmer@v3.1
+        with:
+          version: '7.5.0'
+      - name: Publish private package and deploy
+        working-directory: release
+        env:
+          WASMER_TOKEN: ${{ secrets.WASMER_TOKEN }}
+          WASMER_OWNER: ${{ vars.WASMER_OWNER }}
+          WASMER_APP: ${{ vars.WASMER_APP }}
+          WASMER_PROMOTE: ${{ vars.WASMER_PROMOTE }}
+        run: |
+          test -n "$WASMER_TOKEN" && test -n "$WASMER_OWNER" && test -n "$WASMER_APP"
+          [[ "$WASMER_OWNER" =~ ^[a-z0-9][a-z0-9-]*$ && "$WASMER_APP" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+          printf '\nowner: %s\nname: %s\n' "$WASMER_OWNER" "$WASMER_APP" >> app.yaml
+          mkdir -p app/bootstrap/cache
+          flags=()
+          if [[ "$WASMER_PROMOTE" != "true" ]]; then flags+=(--no-default); fi
+          wasmer deploy --non-interactive --publish-package --no-persist-id --owner "$WASMER_OWNER" --app-name "$WASMER_APP" "${flags[@]}"

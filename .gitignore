@@ -1,0 +1,56 @@
+# Secrets and local environment
+.env
+.env.*
+!/.env.example
+auth.json
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Databases, sidecars, dumps and backups
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.dump
+*.bak
+/database/*.sql*
+/backups/
+
+# Laravel runtime data; retain directory placeholders
+/bootstrap/cache/*
+!/bootstrap/cache/.gitignore
+/storage/**
+!/storage/**/
+!/storage/**/.gitignore
+*.log
+
+# Dependencies and generated frontend files
+/vendor/
+/node_modules/
+/public/build/
+/public/hot
+/public/fonts-manifest.dev.json
+/public/storage
+
+# Local tooling, test output and staged Wasmer payloads
+/.tools/
+/.wasmer/
+/deploy/wasmer/app/
+*.webc
+/.codex/
+/.cursor/
+/.idea/
+/.nova/
+/.vscode/
+/.zed/
+/.phpactor.json
+/.phpunit.result.cache
+/.phpunit.cache/
+/_ide_helper.php
+/Homestead.json
+/Homestead.yaml
+.DS_Store
+Thumbs.db

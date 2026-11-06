@@ -1,0 +1,48 @@
+@import 'tailwindcss';
+@import './christmas.css';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../views/**/*.blade.php';
+@source '../js/**/*.js';
+
+@theme {
+    --font-sans: 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+    --color-pine: #183e32;
+    --color-berry: #8c2d3c;
+    --color-cream: #faf7ef;
+    --color-gold: #f2d497;
+}
+
+@layer base {
+    body { @apply bg-cream text-pine antialiased; }
+    h1, h2, h3 { text-wrap: balance; }
+    input, textarea { @apply w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-900; }
+    label { @apply mb-2 block text-sm font-semibold; }
+    button, a, input, textarea, summary { @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-berry; }
+    button, summary { @apply cursor-pointer; }
+    button:disabled { @apply cursor-not-allowed opacity-50; }
+}
+
+@layer components {
+    .shell { @apply mx-auto w-full max-w-6xl px-5 sm:px-8; }
+    .card { @apply rounded-3xl border border-pine/15 bg-white p-6 sm:p-8; }
+    .btn { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-pine px-5 py-3 text-center text-sm font-semibold text-white hover:bg-pine/90; }
+    .btn-secondary { @apply inline-flex min-h-12 items-center justify-center rounded-xl border border-pine/25 bg-transparent px-5 py-3 text-sm font-semibold text-pine hover:bg-pine/5; }
+    .eyebrow { @apply text-xs font-bold uppercase tracking-[0.22em] text-berry; }
+    .display { font-family: Georgia, 'Times New Roman', serif; @apply font-normal tracking-tight; }
+    .badge { @apply inline-flex rounded-full border border-pine/15 bg-pine/5 px-3 py-1 text-xs font-semibold; }
+    .muted { @apply text-sm leading-relaxed text-stone-600; }
+    .snow-panel {
+        @apply rounded-3xl bg-pine text-cream;
+        background-image:
+            radial-gradient(circle at 12% 19%, #fff6 1px, transparent 2px),
+            radial-gradient(circle at 74% 65%, #fff4 1px, transparent 2px),
+            radial-gradient(circle at 37% 80%, #fff5 1.5px, transparent 2.5px),
+            radial-gradient(ellipse at 50% 0%, #2b5847, #16362c 82%);
+        background-size: 91px 97px, 151px 133px, 197px 169px, 100% 100%;
+    }
+}
+
+[x-cloak] { display: none !important; }
+

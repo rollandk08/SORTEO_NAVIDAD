@@ -1,0 +1,23 @@
+[package]
+private = true
+entrypoint = "run"
+
+[dependencies]
+"php/php" = "=8.3.403"
+
+[fs]
+"/app" = "./app"
+
+[[command]]
+name = "run"
+module = "php/php:php"
+runner = "wasi"
+[command.annotations.wasi]
+main-args = ["-S", "localhost:8080", "-t", "/app/public"]
+
+[[command]]
+name = "release"
+module = "php/php:php"
+runner = "wasi"
+[command.annotations.wasi]
+main-args = ["/app/scripts/edge-release.php"]

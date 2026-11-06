@@ -1,0 +1,125 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Domain\Invitations\InvitationService;
+use App\Models\Event;
+use App\Models\Invitation;
+use App\Models\Participant;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
+
+class InvitationController extends Controller
+{
+    public function create(): View
+    {
+        return view('auth.join');
+    }
+
+    public function issueInitial(Event $event, InvitationService $service): RedirectResponse
+    {
+        Gate::authorize('update', $event);
+        $codes = $service->issueInitial($event);
+
+        return redirect()->route('admin.events.show', $event)
+            ->with('issued_invitations', ['event_id' => $event->id, 'codes' => $codes])
+            ->with('status', $codes ? count($codes).' invitaciones generadas.' : 'Las invitaciones iniciales ya fueron generadas.');
+    }
+
+    public function issue(Event $event, Participant $participant, InvitationService $service): RedirectResponse
+    {
+        Gate::authorize('invite', $participant);
+        $code = $service->issue($participant);
+
+        return redirect()->route('admin.events.show', $event)->with('issued_invitations', [
+            'event_id' => $event->id,
+            'codes' => [['participant_id' => $participant->id, 'code' => $code]],
+        ]);
+    }
+
+    public function accept(Request $request, InvitationService $service): RedirectResponse
+    {
+        $request->session()->forget('pending_invitation');
+        $invitation = $service->findForCode($request->post('code'));
+        if (! $invitation) {
+            return $this->invalidCode();
+        }
+        if ($invitation->participant->isRegistered()) {
+            return $this->signIn($request, $invitation);
+        }
+
+        Auth::guard('participant')->logout();
+        $request->session()->forget('invitation_id');
+        $request->session()->regenerate(true);
+        $request->session()->put('pending_invitation', [
+            'id' => $invitation->id,
+            'expires_at' => now()->addMinutes(10)->timestamp,
+        ]);
+
+        return redirect()->route('join.name');
+    }
+
+    public function showName(Request $request, InvitationService $service): View|RedirectResponse
+    {
+        if (! $this->pendingInvitation($request, $service)) {
+            return $this->invalidCode();
+        }
+
+        return view('auth.join-name');
+    }
+
+    public function storeName(Request $request, InvitationService $service): RedirectResponse
+    {
+        $invitation = $this->pendingInvitation($request, $service);
+        if (! $invitation) {
+            return $this->invalidCode();
+        }
+
+        $data = $request->validate(
+            ['name' => ['required', 'string', 'max:100']],
+            ['name.required' => 'Escribe tu nombre.', 'name.string' => 'Escribe un nombre válido.', 'name.max' => 'Tu nombre no puede exceder 100 caracteres.'],
+        );
+
+        return $this->signIn($request, $service->registerName($invitation, $data['name']));
+    }
+
+    public function destroy(Request $request): RedirectResponse
+    {
+        Auth::guard('participant')->logout();
+        $request->session()->forget(['invitation_id', 'pending_invitation']);
+        $request->session()->regenerate(true);
+
+        return redirect()->route('home');
+    }
+
+    private function pendingInvitation(Request $request, InvitationService $service): ?Invitation
+    {
+        $pending = $request->session()->get('pending_invitation');
+        if (! $pending || $pending['expires_at'] <= now()->timestamp) {
+            return null;
+        }
+
+        return $service->findForSession($pending['id']);
+    }
+
+    private function signIn(Request $request, Invitation $invitation): RedirectResponse
+    {
+        if ($invitation->accepted_at === null) {
+            Invitation::whereKey($invitation->id)->whereNull('accepted_at')->update(['accepted_at' => now()]);
+        }
+        Auth::guard('participant')->login($invitation->participant);
+        $request->session()->regenerate(true);
+        $request->session()->forget('pending_invitation');
+        $request->session()->put('invitation_id', $invitation->id);
+
+        return redirect()->route('secret.show');
+    }
+
+    private function invalidCode(): RedirectResponse
+    {
+        return redirect()->route('join')->withErrors(['code' => InvitationService::INVALID_CODE]);
+    }
+}
