@@ -29,4 +29,13 @@ class ParticipantController extends Controller
 
         return back()->with('status', 'Datos de la invitación actualizados.');
     }
+
+    public function destroy(Event $event, Participant $participant, ParticipantService $service): RedirectResponse
+    {
+        Gate::authorize('delete', $participant);
+        $service->remove($participant);
+
+        return redirect()->route('admin.events.show', $event)
+            ->with('status', 'Participante eliminado. Sus códigos de acceso y su lista de deseos fueron eliminados.');
+    }
 }

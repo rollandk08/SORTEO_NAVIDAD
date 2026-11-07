@@ -474,4 +474,119 @@ class SecretSantaTest extends TestCase
         $this->expectException(QueryException::class);
         DB::table('assignments')->insert(['event_id' => $event->id, 'giver_id' => $c->id, 'receiver_id' => $b->id]);
     }
+
+    public function test_admin_deletion_removes_pending_participant_invitation_and_wishlist(): void
+    {
+        $event = $this->event();
+        $participant = $this->participant($event, 'Alice');
+        $other = $this->participant($event, 'Bob');
+        $code = app(InvitationService::class)->issue($participant);
+        $list = $participant->giftList;
+        $list->items()->create(['title' => 'A book']);
+        $this->actingAs($this->admin())->get(route('admin.events.show', $event))
+            ->assertOk()->assertSee(route('admin.participants.destroy', [$event, $participant]), false);
+
+        $this->delete(route('admin.participants.destroy', [$event, $participant]))
+            ->assertRedirect(route('admin.events.show', $event))->assertSessionHasNoErrors()->assertSessionHas('status');
+
+        $this->assertModelMissing($participant);
+        $this->assertModelExists($other);
+        $this->assertDatabaseMissing('invitations', ['participant_id' => $participant->id]);
+        $this->assertDatabaseMissing('gift_lists', ['id' => $list->id]);
+        $this->assertDatabaseMissing('gift_items', ['gift_list_id' => $list->id]);
+        $this->assertNull(app(InvitationService::class)->findForCode($code));
+        $this->assertSame(1, $event->participants()->count());
+    }
+
+    public function test_admin_deletion_of_registered_participant_invalidates_existing_access(): void
+    {
+        $event = $this->event(EventStatus::Registration);
+        $participant = $this->participant($event, 'Alice');
+        $this->enter($participant);
+        $invitationId = session('invitation_id');
+
+        $this->actingAs($this->admin(), 'web')->delete(route('admin.participants.destroy', [$event, $participant]))
+            ->assertRedirect(route('admin.events.show', $event))->assertSessionHasNoErrors();
+
+        $this->assertModelMissing($participant);
+        $this->assertDatabaseMissing('invitations', ['id' => $invitationId]);
+        $this->get('/my-secret')->assertRedirect(route('join'));
+        $this->assertGuest('participant');
+    }
+
+    public function test_participant_deletion_requires_an_authenticated_administrator(): void
+    {
+        $event = $this->event();
+        $participant = $this->participant($event);
+        $url = route('admin.participants.destroy', [$event, $participant]);
+
+        $this->delete($url)->assertRedirect(route('login'));
+        $this->actingAs(User::factory()->create())->delete($url)->assertForbidden();
+
+        $this->assertModelExists($participant);
+    }
+
+    public function test_participant_deletion_rejects_a_different_parent_event_with_404(): void
+    {
+        $event = $this->event();
+        $otherEvent = $this->event();
+        $participant = $this->participant($event);
+
+        $this->actingAs($this->admin())->delete(route('admin.participants.destroy', [$otherEvent, $participant]))->assertNotFound();
+
+        $this->assertModelExists($participant);
+    }
+
+    public function test_participant_deletion_rechecks_closed_registration_and_disables_the_form(): void
+    {
+        $event = $this->event(EventStatus::Registration);
+        $alice = $this->participant($event, 'Alice');
+        $bob = $this->participant($event, 'Bob');
+        $this->register($alice);
+        $this->register($bob);
+        $alice->load('event');
+        app(EventService::class)->closeRegistration($event);
+        try {
+            app(ParticipantService::class)->remove($alice);
+            $this->fail('A stale event must not allow deleting a closed participant.');
+        } catch (ValidationException $failure) {
+            $this->assertArrayHasKey('event', $failure->errors());
+        }
+
+        $this->actingAs($this->admin())->delete(route('admin.participants.destroy', [$event, $alice]))->assertSessionHasErrors('event');
+
+        $this->assertModelExists($alice);
+        $this->assertSame(2, $event->participants()->count());
+        $this->get(route('admin.events.show', $event))->assertOk()
+            ->assertSee('Eliminar participante')->assertDontSee('action="'.route('admin.participants.destroy', [$event, $alice]).'"', false);
+    }
+
+    public function test_participant_deletion_preserves_every_assignment_after_a_draw(): void
+    {
+        $event = $this->event(EventStatus::Registration);
+        $alice = $this->participant($event, 'Alice');
+        $bob = $this->participant($event, 'Bob');
+        $this->register($alice);
+        $this->register($bob);
+        $this->draw($event);
+        $pairs = DB::table('assignments')->orderBy('id')->get();
+
+        $this->actingAs($this->admin())->delete(route('admin.participants.destroy', [$event, $alice]))->assertSessionHasErrors('event');
+
+        $this->assertModelExists($alice);
+        $this->assertModelExists($bob);
+        $this->assertEquals($pairs, DB::table('assignments')->orderBy('id')->get());
+    }
+
+    public function test_participant_deletion_without_csrf_is_rejected_with_419(): void
+    {
+        $event = $this->event();
+        $participant = $this->participant($event);
+        $this->actingAs($this->admin());
+        $this->app->detectEnvironment(fn () => 'local');
+
+        $this->delete(route('admin.participants.destroy', [$event, $participant]))->assertStatus(419);
+
+        $this->assertModelExists($participant);
+    }
 }

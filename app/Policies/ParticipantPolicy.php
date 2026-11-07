@@ -16,4 +16,9 @@ class ParticipantPolicy
     {
         return $user->is_admin === true;
     }
+
+    public function delete(User $user, Participant $participant): bool
+    {
+        return $user->is_admin === true;
+    }
 }

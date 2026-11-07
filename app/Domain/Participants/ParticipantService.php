@@ -37,6 +37,18 @@ final class ParticipantService
         });
     }
 
+    public function remove(Participant $participant): void
+    {
+        $this->lock->run($participant->event, function (Event $current) use ($participant): void {
+            $this->events->assertEditable($current);
+            if ($current->assignments()->exists()) {
+                throw ValidationException::withMessages(['event' => 'No se pueden eliminar participantes de una ronda con asignaciones.']);
+            }
+
+            $current->participants()->findOrFail($participant->id)->delete();
+        });
+    }
+
     private function assertUniqueEmail(Event $event, ?string $email, ?int $except = null): void
     {
         if ($email && $event->participants()->where('email', $email)->when($except, fn ($q) => $q->where('id', '!=', $except))->exists()) {

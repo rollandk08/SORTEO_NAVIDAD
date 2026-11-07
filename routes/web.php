@@ -7,6 +7,7 @@ use App\Http\Controllers\EventController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\ParticipantController;
 use App\Http\Controllers\SecretController;
+use App\Http\Middleware\RequireSecretReveal;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [InvitationController::class, 'create'])->name('home');
@@ -30,6 +31,7 @@ Route::prefix('admin')->name('admin.')->middleware('auth:web')->scopeBindings()-
     Route::post('/events/{event}/rounds', [DrawController::class, 'newRound'])->middleware('throttle:6,1')->name('events.rounds');
     Route::post('/events/{event}/participants', [ParticipantController::class, 'store'])->name('participants.store');
     Route::patch('/events/{event}/participants/{participant}', [ParticipantController::class, 'update'])->name('participants.update');
+    Route::delete('/events/{event}/participants/{participant}', [ParticipantController::class, 'destroy'])->name('participants.destroy');
     Route::post('/events/{event}/invitations/initial', [InvitationController::class, 'issueInitial'])->name('invitations.initial');
     Route::post('/events/{event}/participants/{participant}/invitation', [InvitationController::class, 'issue'])->name('invitations.issue');
 });
@@ -37,7 +39,7 @@ Route::prefix('admin')->name('admin.')->middleware('auth:web')->scopeBindings()-
 Route::middleware('invitation.active')->group(function () {
     Route::get('/my-secret', [SecretController::class, 'show'])->name('secret.show');
     Route::post('/my-secret/reveal', [SecretController::class, 'reveal'])->middleware('throttle:10,1')->name('secret.reveal');
-    Route::middleware(\App\Http\Middleware\RequireSecretReveal::class)->group(function () {
+    Route::middleware(RequireSecretReveal::class)->group(function () {
         Route::get('/christmas-tree', [ChristmasTreeController::class, 'show'])->name('tree.show');
         Route::put('/christmas-tree/wishlist', [ChristmasTreeController::class, 'update'])->name('tree.wishlist');
         Route::put('/christmas-tree/hook', [ChristmasTreeController::class, 'move'])->name('tree.hook');

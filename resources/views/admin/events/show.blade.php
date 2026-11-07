@@ -178,6 +178,24 @@
                             </form>
                         </details>
                     @endif
+                    @can('delete', $participant)
+                        @if($event->status->acceptsParticipants() && ! $event->drawn_at)
+                            <details class="border-t border-pine/15 pt-3">
+                                <summary class="btn-secondary text-berry" aria-label="Eliminar participante: {{ $participant->isRegistered() ? $participant->name : 'Invitación #'.$participant->id }}">Eliminar participante</summary>
+                                <form action="{{ route('admin.participants.destroy', [$event, $participant]) }}" method="post" class="mt-3 grid gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
+                                    @csrf
+                                    @method('DELETE')
+                                    <p class="text-sm text-red-900">¿Eliminar a <strong>{{ $participant->isRegistered() ? $participant->name : 'Invitación #'.$participant->id }}</strong>? Se eliminarán sus invitaciones y su lista de deseos. Esta acción es permanente y su código dejará de funcionar.</p>
+                                    <button class="btn w-full sm:w-auto">Confirmar eliminación</button>
+                                </form>
+                            </details>
+                        @else
+                            <div class="border-t border-pine/15 pt-3">
+                                <button type="button" class="btn-secondary" disabled aria-describedby="delete-locked-{{ $participant->id }}">Eliminar participante</button>
+                                <p id="delete-locked-{{ $participant->id }}" class="muted mt-2">No disponible: el registro está cerrado o la ronda ya tiene un sorteo.</p>
+                            </div>
+                        @endif
+                    @endcan
                 </article>
             @empty
                 <p class="card muted">Genera las ocho invitaciones iniciales para preparar el intercambio.</p>
