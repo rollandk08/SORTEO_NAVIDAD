@@ -48,6 +48,9 @@ jobs:
           extensions: mbstring, pdo_mysql, intl, bcmath, xml, curl, zip
           tools: composer:v2
           coverage: none
+           
+      - name: Validate PHP configuration
+        run: php -l config/database.php
 
       - name: Verify environment variables
         shell: bash
