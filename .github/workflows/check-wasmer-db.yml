@@ -1,0 +1,43 @@
+
+name: Check Wasmer MySQL Connection
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    steps:
+      - name: Test MySQL host and port
+        env:
+          DB_HOST: ${{ secrets.WASMER_DB_HOST }}
+          DB_PORT: ${{ secrets.WASMER_DB_PORT }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import socket
+
+          host = os.environ["DB_HOST"].strip()
+          port = int(os.environ["DB_PORT"].strip())
+
+          print("Checking DNS...")
+          try:
+              socket.getaddrinfo(host, port)
+              print("DNS: OK")
+          except Exception as e:
+              raise SystemExit(f"DNS FAILED: {e}")
+
+          print("Checking TCP connection...")
+          try:
+              with socket.create_connection(
+                  (host, port), timeout=10
+              ):
+                  print("MYSQL TCP: OK")
+          except Exception as e:
+              raise SystemExit(f"TCP FAILED: {e}")
+          PY
