@@ -14,19 +14,20 @@ use Illuminate\Support\Facades\Gate;
 
 class InvitationController extends Controller
 {
-    public function create(): View
+    public function create(Request $request): View
     {
-        return view('auth.join');
-    }
+        $event = Event::query()->latest('id')->first();
+        $participants = $event?->participants()->whereNotNull('registered_at')->orderBy('name')->get(['id', 'name']) ?? collect();
+        if ($request->query->has('participant')) {
+            $id = $request->query('participant');
+            abort_unless(is_string($id) && ctype_digit($id), 404);
+            $participant = $participants->firstWhere('id', (int) $id);
+            abort_unless($participant, 404);
 
-    public function issueInitial(Event $event, InvitationService $service): RedirectResponse
-    {
-        Gate::authorize('update', $event);
-        $codes = $service->issueInitial($event);
+            return view('auth.join', ['participant' => $participant]);
+        }
 
-        return redirect()->route('admin.events.show', $event)
-            ->with('issued_invitations', ['event_id' => $event->id, 'codes' => $codes])
-            ->with('status', $codes ? count($codes).' invitaciones generadas.' : 'Las invitaciones iniciales ya fueron generadas.');
+        return view('auth.participants', ['participants' => $participants]);
     }
 
     public function issue(Event $event, Participant $participant, InvitationService $service): RedirectResponse
@@ -36,7 +37,7 @@ class InvitationController extends Controller
 
         return redirect()->route('admin.events.show', $event)->with('issued_invitations', [
             'event_id' => $event->id,
-            'codes' => [['participant_id' => $participant->id, 'code' => $code]],
+            'codes' => [['participant_id' => $participant->id, 'name' => $participant->name, 'code' => $code]],
         ]);
     }
 
@@ -44,7 +45,10 @@ class InvitationController extends Controller
     {
         $request->session()->forget('pending_invitation');
         $invitation = $service->findForCode($request->post('code'));
-        if (! $invitation) {
+        $selected = $request->post('participant_id');
+        $matchesSelection = $selected === null || ((is_string($selected) || is_int($selected))
+            && ctype_digit((string) $selected) && $invitation?->participant_id === (int) $selected);
+        if (! $invitation || ! $matchesSelection) {
             return $this->invalidCode();
         }
         if ($invitation->participant->isRegistered()) {

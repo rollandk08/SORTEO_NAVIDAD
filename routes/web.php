@@ -32,7 +32,6 @@ Route::prefix('admin')->name('admin.')->middleware('auth:web')->scopeBindings()-
     Route::post('/events/{event}/participants', [ParticipantController::class, 'store'])->name('participants.store');
     Route::patch('/events/{event}/participants/{participant}', [ParticipantController::class, 'update'])->name('participants.update');
     Route::delete('/events/{event}/participants/{participant}', [ParticipantController::class, 'destroy'])->name('participants.destroy');
-    Route::post('/events/{event}/invitations/initial', [InvitationController::class, 'issueInitial'])->name('invitations.initial');
     Route::post('/events/{event}/participants/{participant}/invitation', [InvitationController::class, 'issue'])->name('invitations.issue');
 });
 

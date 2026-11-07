@@ -158,7 +158,7 @@ class SecretSantaTest extends TestCase
             $this->post(route('admin.participants.store', $event), ['name' => 'Classmate '.$i])->assertSessionHasNoErrors();
         }
         $this->assertDatabaseCount('participants', 25);
-        $this->get(route('admin.events.show', $event).'?page=2')->assertOk()->assertSee('Invitación #'.Participant::max('id'));
+        $this->get(route('admin.events.show', $event).'?page=2')->assertOk()->assertSee('Classmate 25');
     }
 
     public function test_participants_are_editable_before_closure_and_email_is_normalized(): void
@@ -588,5 +588,96 @@ class SecretSantaTest extends TestCase
         $this->delete(route('admin.participants.destroy', [$event, $participant]))->assertStatus(419);
 
         $this->assertModelExists($participant);
+    }
+
+    public function test_organizer_registers_a_named_participant_and_issues_a_private_code_atomically(): void
+    {
+        $event = $this->event(EventStatus::Registration);
+        $this->actingAs($this->admin())->post(route('admin.participants.store', $event), ['name' => '  Ana   María  '])
+            ->assertRedirect(route('admin.events.show', $event))->assertSessionHasNoErrors();
+        $code = session('issued_invitations.codes.0.code');
+        $participant = $event->participants()->firstOrFail();
+        $this->assertSame('Ana María', $participant->name);
+        $this->assertTrue($participant->isRegistered());
+        $this->assertMatchesRegularExpression('/\A[0-9]{8}\z/', $code);
+        $this->assertDatabaseCount('gift_lists', 1);
+        $this->assertDatabaseCount('invitations', 1);
+        $this->assertNotSame($code, Invitation::firstOrFail()->code_hash);
+
+        $this->post('/join', ['participant_id' => $participant->id, 'code' => $code])->assertRedirect(route('secret.show'))->assertSessionMissing('pending_invitation');
+
+        $this->assertAuthenticatedAs($participant, 'participant');
+        $this->assertNotNull(Invitation::firstOrFail()->accepted_at);
+    }
+
+    public function test_organizer_cannot_duplicate_a_name_by_changing_spaces_or_case(): void
+    {
+        $event = $this->event();
+        $this->actingAs($this->admin());
+        $this->post(route('admin.participants.store', $event), ['name' => 'Ana María'])->assertSessionHasNoErrors();
+
+        $this->post(route('admin.participants.store', $event), ['name' => ' anaMARÍA '])->assertSessionHasErrors('name');
+
+        $this->assertDatabaseCount('participants', 1);
+        $this->assertDatabaseCount('invitations', 1);
+        $this->assertDatabaseCount('gift_lists', 1);
+    }
+
+    public function test_home_lists_names_and_each_name_opens_its_own_code_form_without_private_details(): void
+    {
+        $event = $this->event(EventStatus::Registration);
+        $entry = app(InvitationService::class)->registerByOrganizer($event, ['name' => 'Alice', 'email' => 'private@example.test']);
+        $this->participant($event, 'Unnamed placeholder');
+
+        $this->get('/')->assertOk()->assertSee('Alice')->assertSee(route('join', ['participant' => $entry['participant_id']]), false)
+            ->assertDontSee('Unnamed placeholder')->assertDontSee('private@example.test')->assertDontSee($entry['code']);
+        $this->get(route('join', ['participant' => $entry['participant_id']]))->assertOk()
+            ->assertSee('Alice')->assertSee('name="participant_id"', false)->assertSee('name="code"', false)->assertDontSee($entry['code']);
+        $this->get(route('join', ['participant' => 'invalid']))->assertNotFound();
+    }
+
+    public function test_a_valid_code_for_another_selected_name_does_not_authenticate(): void
+    {
+        $event = $this->event(EventStatus::Registration);
+        $service = app(InvitationService::class);
+        $alice = $service->registerByOrganizer($event, ['name' => 'Alice']);
+        $bob = $service->registerByOrganizer($event, ['name' => 'Bob']);
+
+        $this->post('/join', ['participant_id' => $alice['participant_id'], 'code' => $bob['code']])
+            ->assertSessionHasErrors('code')->assertSessionMissing('_old_input.code');
+
+        $this->assertGuest('participant');
+        $this->assertSame(0, Invitation::whereNotNull('accepted_at')->count());
+        $this->post('/join', ['participant_id' => ['bad'], 'code' => $alice['code']])->assertSessionHasErrors('code');
+        $this->assertGuest('participant');
+    }
+
+    public function test_organizer_can_complete_an_existing_unnamed_slot_and_replace_its_old_code(): void
+    {
+        $event = $this->event(EventStatus::Registration);
+        $participant = $this->participant($event);
+        $oldCode = app(InvitationService::class)->issue($participant);
+
+        $this->actingAs($this->admin())->patch(route('admin.participants.update', [$event, $participant]), ['name' => 'Alice'])
+            ->assertSessionHasNoErrors()->assertSessionHas('issued_invitations');
+
+        $this->assertTrue($participant->fresh()->isRegistered());
+        $this->assertNull(app(InvitationService::class)->findForCode($oldCode));
+        $this->post('/join', ['participant_id' => $participant->id, 'code' => session('issued_invitations.codes.0.code')])->assertRedirect(route('secret.show'));
+        $this->assertDatabaseCount('participants', 1);
+    }
+
+    public function test_admin_panel_has_direct_registration_and_no_invitation_batch_option(): void
+    {
+        $event = $this->event();
+
+        $this->actingAs($this->admin())->get(route('admin.events.show', $event))->assertOk()
+            ->assertSee('Agregar participante y generar código')->assertSee('Nombre completo')
+            ->assertDontSee('Generar las 8 invitaciones iniciales')->assertDontSee('>Invitaciones<', false);
+        $this->post('/admin/events/'.$event->id.'/invitations/initial')->assertNotFound();
+        $this->post(route('admin.participants.store', $event), [])->assertSessionHasErrors('name');
+
+        $this->assertDatabaseCount('participants', 0);
+        $this->assertDatabaseCount('invitations', 0);
     }
 }

@@ -36,6 +36,36 @@ final class InvitationService
         }, 5);
     }
 
+    /** @return array{participant_id: int, code: string, name: string} */
+    public function registerByOrganizer(Event $event, array $data, ?Participant $existing = null): array
+    {
+        return $this->lock->run($event, function (Event $current) use ($data, $existing): array {
+            $this->events->assertEditable($current);
+            $name = RegistrationName::display($data['name']);
+            if (mb_strlen($name) > 100 || ! preg_match('/\p{L}/u', $name) || preg_match('/[\p{Cc}\p{Cf}]/u', $name)) {
+                throw ValidationException::withMessages(['name' => 'Escribe un nombre válido de hasta 100 caracteres.']);
+            }
+            $key = RegistrationName::key($name);
+            if ($current->participants()->where('registration_name_key', $key)->when($existing, fn ($query) => $query->where('id', '!=', $existing->id))->exists()) {
+                throw ValidationException::withMessages(['name' => 'Ese nombre ya está registrado en este evento.']);
+            }
+            $attributes = ['name' => $name, 'email' => $data['email'] ?? null];
+            if ($existing) {
+                $participant = $current->participants()->findOrFail($existing->id);
+                $this->participants->update($participant, $attributes);
+            } else {
+                $participant = $this->participants->add($current, $attributes);
+            }
+            $participant->registered_at = now();
+            $participant->registration_name_key = $key;
+            $participant->save();
+
+            $code = $existing ? ['participant_id' => $participant->id, 'code' => $this->issue($participant)] : $this->createCode($participant);
+
+            return [...$code, 'name' => $name];
+        });
+    }
+
     /** @return list<array{participant_id: int, code: string}> */
     public function issueInitial(Event $event): array
     {

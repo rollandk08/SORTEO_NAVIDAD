@@ -2,7 +2,7 @@
     <section class="snow-panel grid gap-3 px-6 py-8 sm:px-10 sm:py-10">
         <p class="text-xs font-bold uppercase tracking-[0.2em] text-gold">Panel del organizador</p>
         <h1 class="display text-4xl sm:text-5xl">Mis intercambios navideños</h1>
-        <p class="text-sm text-cream">Prepara el intercambio y comparte las invitaciones con tu clase.</p>
+        <p class="text-sm text-cream">Registra los nombres de tu clase y comparte sus códigos privados.</p>
     </section>
     <div class="mt-9 grid items-start gap-8 lg:grid-cols-[1.5fr_1fr]">
         <section aria-label="Tus eventos" class="min-w-0 space-y-4">

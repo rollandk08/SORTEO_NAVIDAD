@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Events\EventService;
-use App\Domain\Invitations\InvitationService;
 use App\Http\Requests\EventRequest;
 use App\Models\Event;
 use Illuminate\Contracts\View\View;
@@ -24,10 +23,10 @@ class EventController extends Controller
     {
         Gate::authorize('create', Event::class);
 
-        return redirect()->route('admin.events.show', $service->create($request->validated()))->with('status', 'Evento creado. Ya puedes preparar sus invitaciones.');
+        return redirect()->route('admin.events.show', $service->create($request->validated()))->with('status', 'Evento creado. Ya puedes registrar los nombres y generar sus códigos.');
     }
 
-    public function show(Event $event, InvitationService $invitations): View
+    public function show(Event $event): View
     {
         Gate::authorize('view', $event);
 
@@ -45,7 +44,6 @@ class EventController extends Controller
                 'invitations',
                 'invitations as has_active_invitation' => fn (Builder $query) => $query->active(),
             ])->orderBy('id')->paginate(20),
-            'initialInvitationsMissing' => $event->status->acceptsParticipants() ? $invitations->initialInvitationsMissing($event) : 0,
         ]);
     }
 

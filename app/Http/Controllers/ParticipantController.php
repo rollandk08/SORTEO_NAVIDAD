@@ -12,22 +12,24 @@ use Illuminate\Support\Facades\Gate;
 
 class ParticipantController extends Controller
 {
-    public function store(Event $event, InvitationService $service): RedirectResponse
+    public function store(ParticipantRequest $request, Event $event, InvitationService $service): RedirectResponse
     {
         Gate::authorize('update', $event);
-        $code = $service->addParticipant($event);
+        $code = $service->registerByOrganizer($event, $request->validated());
 
         return redirect()->route('admin.events.show', $event)
             ->with('issued_invitations', ['event_id' => $event->id, 'codes' => [$code]])
-            ->with('status', 'Participante agregado. Su invitación está lista para compartir.');
+            ->with('status', 'Participante registrado. Copia su código privado para compartirlo.');
     }
 
-    public function update(ParticipantRequest $request, Event $event, Participant $participant, ParticipantService $service): RedirectResponse
+    public function update(ParticipantRequest $request, Event $event, Participant $participant, InvitationService $service): RedirectResponse
     {
         Gate::authorize('update', $participant);
-        $service->update($participant, $request->validated());
+        $code = $service->registerByOrganizer($event, $request->validated(), $participant);
 
-        return back()->with('status', 'Datos de la invitación actualizados.');
+        return redirect()->route('admin.events.show', $event)
+            ->with('issued_invitations', ['event_id' => $event->id, 'codes' => [$code]])
+            ->with('status', 'Nombre registrado. Copia su nuevo código privado.');
     }
 
     public function destroy(Event $event, Participant $participant, ParticipantService $service): RedirectResponse
