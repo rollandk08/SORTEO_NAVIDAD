@@ -1,10 +1,7 @@
 <?php
 
-<<<<<<< HEAD
+
 use Illuminate\Support\Str;
-=======
-use Pdo\Mysql;
->>>>>>> 0664a71 (sorteo subido)
 
 return [
 
