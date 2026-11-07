@@ -44,7 +44,6 @@ return [
             'transaction_mode' => 'DEFERRED',
         ],
 
-<<<<<<< HEAD
         
             'mysql' => [
                 'driver' => 'mysql',
@@ -125,7 +124,6 @@ return [
             // 'trust_server_certificate' => env('DB_TRUST_SERVER_CERTIFICATE', 'false'),
         ],
 
-=======
         'mysql' => [
             'driver' => 'mysql',
             'url' => env('DB_URL'),
@@ -150,7 +148,7 @@ return [
             ]) : [],
         ],
 
->>>>>>> 0664a71 (sorteo subido)
+
     ],
 
     /*
