@@ -30,8 +30,8 @@ try {
 
     $database = DB::connection('mysql');
     $version = $database->selectOne('SELECT VERSION() AS version')->version;
-    if (stripos($version, 'MariaDB') !== false || version_compare($version, '8.0.16', '<')) {
-        throw new RuntimeException('MySQL 8.0.16+ is required for enforced CHECK constraints.');
+    if (stripos($version, 'MariaDB') !== false || ! preg_match('/\A8\.4\./', $version)) {
+        throw new RuntimeException('The release requires MySQL 8.4 LTS.');
     }
     if (empty($database->selectOne("SHOW SESSION STATUS LIKE 'Ssl_cipher'")->Value)) {
         throw new RuntimeException('The MySQL connection did not negotiate TLS.');

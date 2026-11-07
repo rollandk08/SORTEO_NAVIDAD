@@ -10,6 +10,7 @@ env:
   APP_MAINTENANCE_DRIVER: cache
   APP_MAINTENANCE_STORE: database
   DB_CONNECTION: mysql
+  MYSQL_REQUIRE_TLS: "true"
   SESSION_DRIVER: database
   SESSION_ENCRYPT: "true"
   SESSION_SECURE_COOKIE: "true"
@@ -29,7 +30,7 @@ scaling:
 jobs:
   - name: prepare-release
     trigger: pre-deployment
+    timeout: 5m
     action:
       execute:
         command: release
-        timeout: 5m

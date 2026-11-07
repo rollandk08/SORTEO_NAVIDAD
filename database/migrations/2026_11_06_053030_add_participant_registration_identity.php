@@ -1,5 +1,6 @@
 <?php
 
+use App\Domain\Invitations\ActiveInvitationIndex;
 use App\Domain\Participants\RegistrationName;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
@@ -32,29 +33,33 @@ return new class extends Migration
             $keys[$identity] = true;
         }
 
-        Schema::table('participants', function (Blueprint $table): void {
-            $table->timestamp('registered_at')->nullable();
-            $table->char('registration_name_key', 64)->nullable();
-            $table->unique(['event_id', 'registration_name_key'], 'participants_event_registration_name_unique');
-        });
-
-        foreach ($legacyParticipants as $participant) {
-            DB::table('participants')->where('id', $participant->id)->update([
-                'registered_at' => $participant->registered_at,
-                'registration_name_key' => $participant->name_key,
-            ]);
+        // MySQL commits each ALTER independently: resume a previously interrupted migration.
+        if (! Schema::hasColumn('participants', 'registered_at')) {
+            Schema::table('participants', fn (Blueprint $table) => $table->timestamp('registered_at')->nullable());
+        }
+        if (! Schema::hasColumn('participants', 'registration_name_key')) {
+            Schema::table('participants', fn (Blueprint $table) => $table->char('registration_name_key', 64)->nullable());
+        }
+        if (! Schema::hasIndex('participants', 'participants_event_registration_name_unique')) {
+            Schema::table('participants', fn (Blueprint $table) => $table->unique(['event_id', 'registration_name_key'], 'participants_event_registration_name_unique'));
         }
 
-        Schema::table('invitations', function (Blueprint $table): void {
-            $table->index('participant_id');
-        });
+        foreach ($legacyParticipants as $participant) {
+            $current = DB::table('participants')->where('id', $participant->id)->first();
+            if ($current->registered_at === null || $current->registration_name_key === null) {
+                DB::table('participants')->where('id', $participant->id)->update([
+                    'registered_at' => $current->registered_at ?? $participant->registered_at,
+                    'registration_name_key' => $current->registration_name_key ?? $participant->name_key,
+                ]);
+            }
+        }
+
+        if (! Schema::hasIndex('invitations', ['participant_id'])) {
+            Schema::table('invitations', fn (Blueprint $table) => $table->index('participant_id'));
+        }
         if (DB::getDriverName() === 'mysql') {
-            Schema::table('invitations', function (Blueprint $table): void {
-                $table->unsignedBigInteger('unrevoked_participant_id')
-                    ->storedAs('CASE WHEN revoked_at IS NULL THEN participant_id ELSE NULL END');
-                $table->unique('unrevoked_participant_id', 'invitations_participant_unrevoked_unique');
-            });
-        } else {
+            (new ActiveInvitationIndex)->ensure();
+        } elseif (! Schema::hasIndex('invitations', 'invitations_participant_unrevoked_unique')) {
             DB::statement('CREATE UNIQUE INDEX invitations_participant_unrevoked_unique ON invitations (participant_id) WHERE revoked_at IS NULL');
         }
     }
@@ -72,9 +77,9 @@ return new class extends Migration
         } else {
             DB::statement('DROP INDEX invitations_participant_unrevoked_unique');
         }
-        Schema::table('invitations', function (Blueprint $table): void {
-            $table->dropIndex(['participant_id']);
-        });
+        if (DB::getDriverName() === 'sqlite' && Schema::hasIndex('invitations', 'invitations_participant_id_index')) {
+            Schema::table('invitations', fn (Blueprint $table) => $table->dropIndex(['participant_id']));
+        }
         Schema::table('participants', function (Blueprint $table): void {
             $table->dropUnique('participants_event_registration_name_unique');
             $table->dropColumn(['registered_at', 'registration_name_key']);

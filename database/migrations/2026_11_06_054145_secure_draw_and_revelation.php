@@ -9,15 +9,20 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('events', function (Blueprint $table): void {
-            $table->timestamp('drawn_at')->nullable();
-            $table->foreignId('previous_round_id')->nullable()->constrained('events')->restrictOnDelete();
-        });
-        Schema::table('assignments', function (Blueprint $table): void {
-            $table->timestamp('revealed_at')->nullable();
-        });
+        if (! Schema::hasColumn('events', 'drawn_at')) {
+            Schema::table('events', fn (Blueprint $table) => $table->timestamp('drawn_at')->nullable());
+        }
+        if (! Schema::hasColumn('events', 'previous_round_id')) {
+            Schema::table('events', fn (Blueprint $table) => $table->unsignedBigInteger('previous_round_id')->nullable());
+        }
+        if (! collect(Schema::getForeignKeys('events'))->contains('name', 'events_previous_round_id_foreign')) {
+            Schema::table('events', fn (Blueprint $table) => $table->foreign('previous_round_id')->references('id')->on('events')->restrictOnDelete());
+        }
+        if (! Schema::hasColumn('assignments', 'revealed_at')) {
+            Schema::table('assignments', fn (Blueprint $table) => $table->timestamp('revealed_at')->nullable());
+        }
 
-        $existing = DB::table('events')->whereExists(function ($query): void {
+        $existing = DB::table('events')->whereNull('drawn_at')->whereExists(function ($query): void {
             $query->selectRaw('1')->from('assignments')->whereColumn('assignments.event_id', 'events.id');
         })->get();
         foreach ($existing as $event) {
@@ -141,6 +146,9 @@ return new class extends Migration
         ];
 
         foreach ($guards as [$name, $action, $table, $condition]) {
+            if (DB::table('information_schema.TRIGGERS')->whereRaw('TRIGGER_SCHEMA = DATABASE()')->where('TRIGGER_NAME', $name)->exists()) {
+                continue;
+            }
             DB::unprepared("CREATE TRIGGER $name BEFORE $action ON $table FOR EACH ROW
                 BEGIN
                     IF $condition THEN

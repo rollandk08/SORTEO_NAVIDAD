@@ -18,6 +18,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(DrawService::class, AtomicDrawService::class);
+        $this->app->bind('db.connector.mysql', VerifiedMySqlConnector::class);
     }
 
     /**

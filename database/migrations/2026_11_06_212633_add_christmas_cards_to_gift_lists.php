@@ -9,15 +9,18 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('gift_lists', function (Blueprint $table): void {
-            $table->timestamp('tree_seen_at')->nullable();
-            $table->unsignedInteger('ornament_hook')->nullable();
-        });
-
-        Schema::table('gift_items', function (Blueprint $table): void {
-            $table->unsignedTinyInteger('position')->nullable();
-            $table->unique(['gift_list_id', 'position']);
-        });
+        if (! Schema::hasColumn('gift_lists', 'tree_seen_at')) {
+            Schema::table('gift_lists', fn (Blueprint $table) => $table->timestamp('tree_seen_at')->nullable());
+        }
+        if (! Schema::hasColumn('gift_lists', 'ornament_hook')) {
+            Schema::table('gift_lists', fn (Blueprint $table) => $table->unsignedInteger('ornament_hook')->nullable());
+        }
+        if (! Schema::hasColumn('gift_items', 'position')) {
+            Schema::table('gift_items', fn (Blueprint $table) => $table->unsignedTinyInteger('position')->nullable());
+        }
+        if (! Schema::hasIndex('gift_items', 'gift_items_gift_list_id_position_unique')) {
+            Schema::table('gift_items', fn (Blueprint $table) => $table->unique(['gift_list_id', 'position']));
+        }
 
         if (DB::getDriverName() === 'mysql') {
             DB::statement('
@@ -27,7 +30,7 @@ return new class extends Migration
                     FROM gift_items
                 ) AS ranked ON ranked.id = gift_items.id
                 SET gift_items.position = ranked.slot
-                WHERE ranked.slot <= 5
+                WHERE ranked.slot <= 5 AND gift_items.position IS NULL
             ');
 
             return;
@@ -41,7 +44,7 @@ return new class extends Migration
             UPDATE gift_items
             SET position = ranked.slot
             FROM ranked
-            WHERE gift_items.id = ranked.id AND ranked.slot <= 5
+            WHERE gift_items.id = ranked.id AND ranked.slot <= 5 AND gift_items.position IS NULL
         ');
     }
 
