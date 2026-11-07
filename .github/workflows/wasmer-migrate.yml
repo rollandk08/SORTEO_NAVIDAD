@@ -31,6 +31,8 @@ jobs:
       DB_USERNAME: ${{ secrets.WASMER_DB_USERNAME }}
       DB_PASSWORD: ${{ secrets.WASMER_DB_PASSWORD }}
 
+      DB_SSL: "true"
+
       SESSION_DRIVER: array
       CACHE_STORE: array
       LOG_CHANNEL: stderr
