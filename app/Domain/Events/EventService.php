@@ -35,6 +35,20 @@ final class EventService
         });
     }
 
+    public function remove(Event $event): void
+    {
+        $this->lock->run($event, function (Event $current): void {
+            if ($current->drawn_at !== null || $current->status === EventStatus::Finished || $current->assignments()->exists()) {
+                throw ValidationException::withMessages(['event' => 'No se puede eliminar un evento que ya tiene un sorteo.']);
+            }
+            if (Event::where('previous_round_id', $current->id)->exists()) {
+                throw ValidationException::withMessages(['event' => 'No se puede eliminar un evento con rondas posteriores.']);
+            }
+
+            $current->delete();
+        });
+    }
+
     public function closeRegistration(Event $event): void
     {
         $this->lock->run($event, function (Event $current) {

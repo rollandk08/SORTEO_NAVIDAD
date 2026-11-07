@@ -2,21 +2,6 @@ import Alpine from '@alpinejs/csp';
 import christmasDice from './christmas-dice';
 import { mountWeather } from './holiday-weather';
 
-Alpine.data('invitationClipboard', () => ({
-    feedback: '',
-    async copyCode() {
-        const field = this.$refs.code;
-        try {
-            await navigator.clipboard.writeText(field.value);
-            this.feedback = 'Código copiado.';
-        } catch {
-            field.focus();
-            field.select();
-            this.feedback = 'Copia el código seleccionado con tu teclado o menú de selección.';
-        }
-    },
-}));
-
 Alpine.data('christmasDice', christmasDice);
 window.Alpine = Alpine;
 Alpine.start();

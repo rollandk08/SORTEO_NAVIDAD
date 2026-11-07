@@ -63,6 +63,14 @@ class EventController extends Controller
         return back()->with('status', 'Registro abierto. Los participantes ya pueden ingresar con su código.');
     }
 
+    public function destroy(Event $event, EventService $service): RedirectResponse
+    {
+        Gate::authorize('delete', $event);
+        $service->remove($event);
+
+        return redirect()->route('admin.events.index')->with('status', 'Evento eliminado.');
+    }
+
     public function close(Event $event, EventService $service): RedirectResponse
     {
         Gate::authorize('update', $event);

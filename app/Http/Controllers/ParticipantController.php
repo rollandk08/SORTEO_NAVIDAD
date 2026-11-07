@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Invitations\AccessCodeDelivery;
 use App\Domain\Invitations\InvitationService;
 use App\Domain\Participants\ParticipantService;
 use App\Http\Requests\ParticipantRequest;
@@ -12,24 +13,32 @@ use Illuminate\Support\Facades\Gate;
 
 class ParticipantController extends Controller
 {
-    public function store(ParticipantRequest $request, Event $event, InvitationService $service): RedirectResponse
+    public function store(ParticipantRequest $request, Event $event, InvitationService $service, AccessCodeDelivery $delivery): RedirectResponse
     {
         Gate::authorize('update', $event);
-        $code = $service->registerByOrganizer($event, $request->validated());
+        $data = $request->validated();
+        $entry = $service->registerByOrganizer($event, $data);
 
         return redirect()->route('admin.events.show', $event)
-            ->with('issued_invitations', ['event_id' => $event->id, 'codes' => [$code]])
-            ->with('status', 'Participante registrado. Copia su código privado para compartirlo.');
+            ->with('status', $delivery->send($data['email'], $entry['code'])
+                ? 'Participante registrado. Se envió su código privado al correo indicado.'
+                : 'Participante registrado. No se pudo enviar su código. Usa «Enviar nuevo código» cuando el correo esté disponible.');
     }
 
-    public function update(ParticipantRequest $request, Event $event, Participant $participant, InvitationService $service): RedirectResponse
+    public function update(ParticipantRequest $request, Event $event, Participant $participant, InvitationService $service, AccessCodeDelivery $delivery): RedirectResponse
     {
         Gate::authorize('update', $participant);
-        $code = $service->registerByOrganizer($event, $request->validated(), $participant);
+        $data = $request->validated();
+        $entry = $service->registerByOrganizer($event, $data, $participant);
+        $status = 'Datos del participante actualizados.';
+        if ($entry['code'] !== null) {
+            $status .= $delivery->send($data['email'], $entry['code'])
+                ? ' Se envió un código privado al correo guardado.'
+                : ' No se pudo enviar el código. Puedes usar «Enviar nuevo código».';
+        }
 
         return redirect()->route('admin.events.show', $event)
-            ->with('issued_invitations', ['event_id' => $event->id, 'codes' => [$code]])
-            ->with('status', 'Nombre registrado. Copia su nuevo código privado.');
+            ->with('status', $status);
     }
 
     public function destroy(Event $event, Participant $participant, ParticipantService $service): RedirectResponse

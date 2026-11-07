@@ -36,7 +36,7 @@ final class InvitationService
         }, 5);
     }
 
-    /** @return array{participant_id: int, code: string, name: string} */
+    /** @return array{participant_id: int, code: ?string} */
     public function registerByOrganizer(Event $event, array $data, ?Participant $existing = null): array
     {
         return $this->lock->run($event, function (Event $current) use ($data, $existing): array {
@@ -52,17 +52,20 @@ final class InvitationService
             $attributes = ['name' => $name, 'email' => $data['email'] ?? null];
             if ($existing) {
                 $participant = $current->participants()->findOrFail($existing->id);
+                $needsCode = ! $participant->isRegistered() || $participant->email !== $attributes['email'];
                 $this->participants->update($participant, $attributes);
             } else {
                 $participant = $this->participants->add($current, $attributes);
+                $needsCode = true;
             }
-            $participant->registered_at = now();
+            $participant->registered_at ??= now();
             $participant->registration_name_key = $key;
             $participant->save();
 
-            $code = $existing ? ['participant_id' => $participant->id, 'code' => $this->issue($participant)] : $this->createCode($participant);
-
-            return [...$code, 'name' => $name];
+            return [
+                'participant_id' => $participant->id,
+                'code' => $needsCode ? $this->issue($participant) : null,
+            ];
         });
     }
 

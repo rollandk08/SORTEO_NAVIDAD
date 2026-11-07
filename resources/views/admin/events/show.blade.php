@@ -21,24 +21,6 @@
         <div class="card grid gap-2 p-5"><dt class="muted">Nombres pendientes</dt><dd class="text-3xl font-semibold tabular-nums">{{ $event->pending_count }}</dd></div>
     </dl>
 
-    @if(session('issued_invitations.event_id') === $event->id && session('issued_invitations.codes'))
-        <section class="mb-6 grid gap-4 rounded-3xl border border-amber-300 bg-amber-50 p-5 sm:p-7" aria-labelledby="issued-codes">
-            <h2 id="issued-codes" class="text-xl font-semibold">Códigos privados listos para compartir</h2>
-            <p class="muted">Copia cada código antes de salir de esta página y envíalo por WhatsApp en un chat individual. Comparte también el enlace de ingreso.</p>
-            <a href="{{ route('join') }}" class="break-all text-sm font-semibold underline">{{ route('join') }}</a>
-            @foreach(session('issued_invitations.codes') as $invitation)
-                <div x-data="invitationClipboard" class="grid min-w-0 gap-2 rounded-xl border border-amber-200 bg-white p-3">
-                    <label for="code-{{ $invitation['participant_id'] }}" class="mb-0">{{ $invitation['name'] ?? 'Participante #'.$invitation['participant_id'] }}</label>
-                    <div class="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-                        <input id="code-{{ $invitation['participant_id'] }}" x-ref="code" readonly value="{{ $invitation['code'] }}" class="min-w-0 font-mono text-sm" autocomplete="off" spellcheck="false">
-                        <button type="button" x-on:click="copyCode" class="btn-secondary" aria-label="Copiar código de participante #{{ $invitation['participant_id'] }}">Copiar código</button>
-                    </div>
-                    <p class="text-xs text-pine" role="status" x-text="feedback"></p>
-                </div>
-            @endforeach
-        </section>
-    @endif
-
     <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <aside class="grid gap-4" aria-label="Acciones del organizador">
             @if($event->status->acceptsParticipants())
@@ -50,9 +32,13 @@
                             <label for="participant-name">Nombre completo</label>
                             <input id="participant-name" name="name" required maxlength="100" autocomplete="name" value="{{ old('name') }}" placeholder="Nombre del integrante">
                         </div>
-                        <button class="btn w-full">Agregar participante y generar código</button>
+                        <div>
+                            <label for="participant-email">Correo electrónico</label>
+                            <input id="participant-email" type="email" name="email" required maxlength="254" autocomplete="email" value="{{ old('email') }}">
+                        </div>
+                        <button class="btn w-full">Agregar participante y enviar código</button>
                     </form>
-                    <p class="muted">Registra el nombre y comparte su código privado de 8 dígitos. El integrante solo tendrá que elegir su nombre e ingresar el código.</p>
+                    <p class="muted">El participante recibirá por correo su código privado de 8 dígitos y el enlace de ingreso.</p>
                 </section>
             @endif
 
@@ -105,7 +91,7 @@
 
             @if($event->status->acceptsParticipants())
                 <details class="card">
-                    <summary class="font-semibold">Configuración del evento</summary>
+                    <summary class="font-semibold">Editar evento</summary>
                     <form action="{{ route('admin.events.update', $event) }}" method="post" class="mt-4 grid gap-4">
                         @csrf
                         @method('PATCH')
@@ -116,6 +102,19 @@
                     </form>
                 </details>
             @endif
+            @can('delete', $event)
+                @if(! $event->drawn_at && $event->status !== App\Enums\EventStatus::Finished)
+                    <details class="card">
+                        <summary class="font-semibold text-berry">Eliminar evento</summary>
+                        <form action="{{ route('admin.events.destroy', $event) }}" method="post" class="mt-4 grid gap-3">
+                            @csrf
+                            @method('DELETE')
+                            <p class="muted">Se eliminarán el evento, sus participantes, sus códigos y sus listas de deseos. Esta acción es permanente.</p>
+                            <button class="btn">Confirmar eliminación del evento</button>
+                        </form>
+                    </details>
+                @endif
+            @endcan
         </aside>
 
         <section class="grid min-w-0 gap-3" aria-labelledby="roster-heading">
@@ -144,34 +143,26 @@
                     @if($participant->email)
                         <p class="muted break-all">{{ $participant->email }}</p>
                     @endif
-                    @if($participant->isRegistered())
-                        <div class="flex flex-wrap gap-2">
-                            @if($participant->has_active_invitation)
-                                <details>
-                                    <summary class="btn-secondary">Reemplazar código</summary>
-                                    <form action="{{ route('admin.invitations.issue', [$event, $participant]) }}" method="post" class="mt-2 grid gap-2 rounded-xl bg-amber-50 p-3">
-                                        @csrf
-                                        <p class="muted">Se desactivará el código anterior y las sesiones asociadas.</p>
-                                        <button class="btn">Confirmar reemplazo</button>
-                                    </form>
-                                </details>
-                            @else
-                                <form action="{{ route('admin.invitations.issue', [$event, $participant]) }}" method="post">
-                                    @csrf
-                                    <button class="btn-secondary" aria-label="Generar código para participante #{{ $participant->id }}">Generar código</button>
-                                </form>
-                            @endif
-                        </div>
-                    @endif
-                    @if($event->status->acceptsParticipants() && ! $participant->isRegistered())
+                    @if($participant->isRegistered() && $participant->email)
                         <details>
-                            <summary class="text-sm text-berry">Registrar nombre</summary>
+                            <summary class="btn-secondary">Enviar nuevo código</summary>
+                            <form action="{{ route('admin.invitations.issue', [$event, $participant]) }}" method="post" class="mt-2 grid gap-2 rounded-xl bg-amber-50 p-3">
+                                @csrf
+                                <p class="muted">El código anterior dejará de funcionar. El nuevo se enviará al correo guardado.</p>
+                                <button class="btn">Enviar por correo</button>
+                            </form>
+                        </details>
+                    @endif
+                    @if($event->status->acceptsParticipants() && ! $event->drawn_at)
+                        <details>
+                            <summary class="btn-secondary">{{ $participant->isRegistered() ? 'Editar participante' : 'Registrar nombre y correo' }}</summary>
                             <form action="{{ route('admin.participants.update', [$event, $participant]) }}" method="post" class="mt-3 grid gap-3">
                                 @csrf
                                 @method('PATCH')
-                                <div><label for="label-{{ $participant->id }}">Nombre completo</label><input id="label-{{ $participant->id }}" name="name" value="{{ $participant->name }}" required maxlength="100"></div>
-                                <div><label for="email-{{ $participant->id }}">Correo opcional</label><input id="email-{{ $participant->id }}" name="email" type="email" value="{{ $participant->email }}" maxlength="254"></div>
-                                <button class="btn">Registrar nombre y generar código</button>
+                                <div><label for="label-{{ $participant->id }}">Nombre completo</label><input id="label-{{ $participant->id }}" name="name" value="{{ $participant->name === 'Invitación pendiente' ? '' : $participant->name }}" required maxlength="100"></div>
+                                <div><label for="email-{{ $participant->id }}">Correo electrónico</label><input id="email-{{ $participant->id }}" name="email" type="email" value="{{ $participant->email }}" required maxlength="254"></div>
+                                <p class="muted">Al cambiar el correo, el código anterior caducará y se enviará uno nuevo.</p>
+                                <button class="btn">Guardar participante</button>
                             </form>
                         </details>
                     @endif

@@ -29,9 +29,6 @@ final class ParticipantService
         $this->lock->run($participant->event, function (Event $current) use ($participant, $data): void {
             $this->events->assertEditable($current);
             $participant->refresh();
-            if ($participant->isRegistered()) {
-                throw ValidationException::withMessages(['name' => 'El nombre confirmado queda vinculado a su invitación.']);
-            }
             $this->assertUniqueEmail($current, $data['email'] ?? null, $participant->id);
             $participant->update($data);
         });

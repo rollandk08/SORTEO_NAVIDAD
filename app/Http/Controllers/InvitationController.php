@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Domain\Invitations\AccessCodeDelivery;
 use App\Domain\Invitations\InvitationService;
 use App\Models\Event;
 use App\Models\Invitation;
@@ -30,15 +31,17 @@ class InvitationController extends Controller
         return view('auth.participants', ['participants' => $participants]);
     }
 
-    public function issue(Event $event, Participant $participant, InvitationService $service): RedirectResponse
+    public function issue(Event $event, Participant $participant, InvitationService $service, AccessCodeDelivery $delivery): RedirectResponse
     {
         Gate::authorize('invite', $participant);
+        if (! $participant->isRegistered() || ! $participant->email) {
+            return back()->withErrors(['email' => 'Guarda el nombre y el correo del participante antes de enviarle un código.']);
+        }
         $code = $service->issue($participant);
 
-        return redirect()->route('admin.events.show', $event)->with('issued_invitations', [
-            'event_id' => $event->id,
-            'codes' => [['participant_id' => $participant->id, 'name' => $participant->name, 'code' => $code]],
-        ]);
+        return redirect()->route('admin.events.show', $event)->with('status', $delivery->send($participant->email, $code)
+            ? 'Se envió un código nuevo al correo del participante.'
+            : 'No se pudo enviar el código. Revisa la configuración del correo y vuelve a intentarlo.');
     }
 
     public function accept(Request $request, InvitationService $service): RedirectResponse

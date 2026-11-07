@@ -15,6 +15,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -155,7 +156,7 @@ class SecretSantaTest extends TestCase
         $event = $this->event();
         $this->actingAs($this->admin());
         for ($i = 1; $i <= 25; $i++) {
-            $this->post(route('admin.participants.store', $event), ['name' => 'Classmate '.$i])->assertSessionHasNoErrors();
+            $this->post(route('admin.participants.store', $event), ['name' => 'Classmate '.$i, 'email' => 'student'.$i.'@example.test'])->assertSessionHasNoErrors();
         }
         $this->assertDatabaseCount('participants', 25);
         $this->get(route('admin.events.show', $event).'?page=2')->assertOk()->assertSee('Classmate 25');
@@ -185,9 +186,9 @@ class SecretSantaTest extends TestCase
         $this->post(route('admin.events.close', $event))->assertSessionHasNoErrors();
         $this->assertSame(EventStatus::Drawing, $event->fresh()->status);
         $this->assertNotNull($event->fresh()->registration_closed_at);
-        $this->post(route('admin.participants.store', $event), ['name' => 'Late student'])->assertSessionHasErrors('event');
-        $this->patch(route('admin.participants.update', [$event, $a]), ['name' => 'Changed'])->assertSessionHasErrors('event');
-        $this->patch(route('admin.events.update', $event), ['name' => 'Changed'])->assertSessionHasErrors('event');
+        $this->post(route('admin.participants.store', $event), ['name' => 'Late student', 'email' => 'late@example.test'])->assertSessionHasErrors('event');
+        $this->patch(route('admin.participants.update', [$event, $a]), ['name' => 'Changed', 'email' => 'alice@example.test'])->assertSessionHasErrors('event');
+        $this->patch(route('admin.events.update', $event), ['name' => 'Changed', 'email' => 'alice@example.test'])->assertSessionHasErrors('event');
         $this->post(route('admin.events.open', $event))->assertSessionHasErrors('event');
         $this->assertDatabaseCount('participants', 2);
         $this->assertDatabaseCount('assignments', 0);
@@ -212,7 +213,7 @@ class SecretSantaTest extends TestCase
     public function test_finished_event_rejects_new_participants(): void
     {
         $event = $this->event(EventStatus::Finished);
-        $this->actingAs($this->admin())->post(route('admin.participants.store', $event), ['name' => 'Late'])->assertSessionHasErrors('event');
+        $this->actingAs($this->admin())->post(route('admin.participants.store', $event), ['name' => 'Late', 'email' => 'late@example.test'])->assertSessionHasErrors('event');
     }
 
     public function test_nested_binding_prevents_cross_event_edits_or_invitations(): void
@@ -238,13 +239,27 @@ class SecretSantaTest extends TestCase
         $this->post('/join', ['code' => $second])->assertRedirect(route('join.name'));
     }
 
-    public function test_invitation_is_displayed_once_to_admin(): void
+    private function lastDeliveredCode(string $email): string
     {
-        $event = $this->event();
-        $participant = $this->participant($event);
-        $this->actingAs($this->admin())->from(route('admin.events.show', $event))->post(route('admin.invitations.issue', [$event, $participant]))->assertSessionHas('issued_invitations');
-        $code = session('issued_invitations.codes.0.code');
-        $this->get(route('admin.events.show', $event))->assertSee($code);
+        $message = Mail::mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
+        $this->assertSame([$email], array_map(fn ($address) => $address->getAddress(), $message->getTo()));
+        $this->assertSame(1, preg_match('/es: ([0-9]{8})/', $message->getTextBody(), $matches));
+
+        return $matches[1];
+    }
+
+    public function test_replacement_code_is_delivered_privately_and_invalidates_the_old_code(): void
+    {
+        $event = $this->event(EventStatus::Registration);
+        $entry = app(InvitationService::class)->registerByOrganizer($event, ['name' => 'Alice', 'email' => 'alice@example.test']);
+        $participant = $event->participants()->firstOrFail();
+
+        $this->actingAs($this->admin())->post(route('admin.invitations.issue', [$event, $participant]))
+            ->assertSessionMissing('issued_invitations')->assertSessionHasNoErrors();
+
+        $code = $this->lastDeliveredCode('alice@example.test');
+        $this->assertNull(app(InvitationService::class)->findForCode($entry['code']));
+        $this->assertSame($participant->id, app(InvitationService::class)->findForCode($code)->participant_id);
         $this->get(route('admin.events.show', $event))->assertDontSee($code);
     }
 
@@ -593,9 +608,10 @@ class SecretSantaTest extends TestCase
     public function test_organizer_registers_a_named_participant_and_issues_a_private_code_atomically(): void
     {
         $event = $this->event(EventStatus::Registration);
-        $this->actingAs($this->admin())->post(route('admin.participants.store', $event), ['name' => '  Ana   María  '])
+        $this->actingAs($this->admin())->post(route('admin.participants.store', $event), ['name' => '  Ana   María  ', 'email' => 'ana@example.test'])
             ->assertRedirect(route('admin.events.show', $event))->assertSessionHasNoErrors();
-        $code = session('issued_invitations.codes.0.code');
+        $code = $this->lastDeliveredCode('ana@example.test');
+        $this->get(route('admin.events.show', $event))->assertDontSee($code);
         $participant = $event->participants()->firstOrFail();
         $this->assertSame('Ana María', $participant->name);
         $this->assertTrue($participant->isRegistered());
@@ -614,9 +630,9 @@ class SecretSantaTest extends TestCase
     {
         $event = $this->event();
         $this->actingAs($this->admin());
-        $this->post(route('admin.participants.store', $event), ['name' => 'Ana María'])->assertSessionHasNoErrors();
+        $this->post(route('admin.participants.store', $event), ['name' => 'Ana María', 'email' => 'ana@example.test'])->assertSessionHasNoErrors();
 
-        $this->post(route('admin.participants.store', $event), ['name' => ' anaMARÍA '])->assertSessionHasErrors('name');
+        $this->post(route('admin.participants.store', $event), ['name' => ' anaMARÍA ', 'email' => 'duplicate@example.test'])->assertSessionHasErrors('name');
 
         $this->assertDatabaseCount('participants', 1);
         $this->assertDatabaseCount('invitations', 1);
@@ -658,12 +674,12 @@ class SecretSantaTest extends TestCase
         $participant = $this->participant($event);
         $oldCode = app(InvitationService::class)->issue($participant);
 
-        $this->actingAs($this->admin())->patch(route('admin.participants.update', [$event, $participant]), ['name' => 'Alice'])
-            ->assertSessionHasNoErrors()->assertSessionHas('issued_invitations');
+        $this->actingAs($this->admin())->patch(route('admin.participants.update', [$event, $participant]), ['name' => 'Alice', 'email' => 'alice@example.test'])
+            ->assertSessionHasNoErrors()->assertSessionMissing('issued_invitations');
 
         $this->assertTrue($participant->fresh()->isRegistered());
         $this->assertNull(app(InvitationService::class)->findForCode($oldCode));
-        $this->post('/join', ['participant_id' => $participant->id, 'code' => session('issued_invitations.codes.0.code')])->assertRedirect(route('secret.show'));
+        $this->post('/join', ['participant_id' => $participant->id, 'code' => $this->lastDeliveredCode('alice@example.test')])->assertRedirect(route('secret.show'));
         $this->assertDatabaseCount('participants', 1);
     }
 
@@ -672,12 +688,79 @@ class SecretSantaTest extends TestCase
         $event = $this->event();
 
         $this->actingAs($this->admin())->get(route('admin.events.show', $event))->assertOk()
-            ->assertSee('Agregar participante y generar código')->assertSee('Nombre completo')
+            ->assertSee('Agregar participante y enviar código')->assertSee('Nombre completo')
             ->assertDontSee('Generar las 8 invitaciones iniciales')->assertDontSee('>Invitaciones<', false);
         $this->post('/admin/events/'.$event->id.'/invitations/initial')->assertNotFound();
         $this->post(route('admin.participants.store', $event), [])->assertSessionHasErrors('name');
 
         $this->assertDatabaseCount('participants', 0);
         $this->assertDatabaseCount('invitations', 0);
+    }
+
+    public function test_participant_name_edit_preserves_the_code_and_email_change_sends_a_replacement(): void
+    {
+        $event = $this->event(EventStatus::Registration);
+        $entry = app(InvitationService::class)->registerByOrganizer($event, ['name' => 'Alice', 'email' => 'alice@example.test']);
+        $participant = $event->participants()->firstOrFail();
+        $url = route('admin.participants.update', [$event, $participant]);
+
+        $this->actingAs($this->admin())->patch($url, ['name' => 'Alicia', 'email' => 'alice@example.test'])->assertSessionHasNoErrors();
+        $this->assertSame('Alicia', $participant->fresh()->name);
+        $this->assertNotNull(app(InvitationService::class)->findForCode($entry['code']));
+        $this->assertCount(0, Mail::mailer('array')->getSymfonyTransport()->messages());
+
+        $this->patch($url, ['name' => 'Alicia', 'email' => 'alicia@example.test'])->assertSessionHasNoErrors();
+
+        $newCode = $this->lastDeliveredCode('alicia@example.test');
+        $this->assertNull(app(InvitationService::class)->findForCode($entry['code']));
+        $this->assertSame($participant->id, app(InvitationService::class)->findForCode($newCode)->participant_id);
+        $this->assertDatabaseCount('participants', 1);
+    }
+
+    public function test_registration_with_unconfigured_mail_saves_participant_without_logging_or_flashing_the_code(): void
+    {
+        config(['mail.default' => 'log']);
+        Mail::shouldReceive('mailer')->never();
+        $event = $this->event();
+
+        $this->actingAs($this->admin())->post(route('admin.participants.store', $event), ['name' => 'Alice', 'email' => 'alice@example.test'])
+            ->assertSessionMissing('issued_invitations')
+            ->assertSessionHas('status', fn ($status) => str_contains($status, 'No se pudo enviar'));
+
+        $this->assertDatabaseHas('participants', ['email' => 'alice@example.test']);
+        $this->assertDatabaseCount('invitations', 1);
+    }
+
+    public function test_admin_can_delete_an_undrawn_event_and_its_participants(): void
+    {
+        $event = $this->event();
+        $other = $this->event();
+        $participant = $this->participant($event);
+        app(InvitationService::class)->issue($participant);
+        $url = route('admin.events.destroy', $event);
+
+        $this->actingAs(User::factory()->create())->delete($url)->assertForbidden();
+        $this->assertModelExists($event);
+        $this->actingAs($this->admin())->delete($url)->assertRedirect(route('admin.events.index'))->assertSessionHasNoErrors();
+
+        $this->assertModelMissing($event);
+        $this->assertModelMissing($participant);
+        $this->assertModelExists($other);
+        $this->assertDatabaseCount('invitations', 0);
+        $this->assertDatabaseCount('gift_lists', 0);
+    }
+
+    public function test_admin_cannot_delete_an_event_with_a_completed_draw(): void
+    {
+        $event = $this->event(EventStatus::Registration);
+        $this->register($this->participant($event, 'Alice'));
+        $this->register($this->participant($event, 'Bob'));
+        $this->draw($event);
+
+        $this->actingAs($this->admin())->delete(route('admin.events.destroy', $event))->assertSessionHasErrors('event');
+
+        $this->assertModelExists($event);
+        $this->assertDatabaseCount('participants', 2);
+        $this->assertDatabaseCount('assignments', 2);
     }
 }

@@ -20,6 +20,6 @@ class ParticipantRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['name' => ['required', 'string', 'max:100'], 'email' => ['nullable', 'email:rfc', 'max:254']];
+        return ['name' => ['required', 'string', 'max:100'], 'email' => ['required', 'email:rfc', 'max:254']];
     }
 }

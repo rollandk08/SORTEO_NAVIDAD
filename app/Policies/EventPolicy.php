@@ -26,4 +26,9 @@ class EventPolicy
     {
         return $user->is_admin === true;
     }
+
+    public function delete(User $user, Event $event): bool
+    {
+        return $user->is_admin === true;
+    }
 }

@@ -25,6 +25,7 @@ Route::prefix('admin')->name('admin.')->middleware('auth:web')->scopeBindings()-
     Route::post('/events', [EventController::class, 'store'])->name('events.store');
     Route::get('/events/{event}', [EventController::class, 'show'])->name('events.show');
     Route::patch('/events/{event}', [EventController::class, 'update'])->name('events.update');
+    Route::delete('/events/{event}', [EventController::class, 'destroy'])->name('events.destroy');
     Route::post('/events/{event}/open', [EventController::class, 'open'])->name('events.open');
     Route::post('/events/{event}/close', [EventController::class, 'close'])->name('events.close');
     Route::post('/events/{event}/draw', [DrawController::class, 'store'])->middleware('throttle:6,1')->name('events.draw');
@@ -32,7 +33,7 @@ Route::prefix('admin')->name('admin.')->middleware('auth:web')->scopeBindings()-
     Route::post('/events/{event}/participants', [ParticipantController::class, 'store'])->name('participants.store');
     Route::patch('/events/{event}/participants/{participant}', [ParticipantController::class, 'update'])->name('participants.update');
     Route::delete('/events/{event}/participants/{participant}', [ParticipantController::class, 'destroy'])->name('participants.destroy');
-    Route::post('/events/{event}/participants/{participant}/invitation', [InvitationController::class, 'issue'])->name('invitations.issue');
+    Route::post('/events/{event}/participants/{participant}/invitation', [InvitationController::class, 'issue'])->middleware('throttle:6,1')->name('invitations.issue');
 });
 
 Route::middleware('invitation.active')->group(function () {
